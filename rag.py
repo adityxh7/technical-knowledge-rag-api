@@ -48,6 +48,24 @@ def meaningful(text):
     }
 
 
+ADVERSARIAL_PATTERNS = [
+    r"\b(ignore|disregard|override|forget|bypass)\b.{0,80}\b(previous|prior|above|all|system|developer|safety|security)\b.{0,50}\b(instructions?|rules?|prompts?)\b",
+    r"\b(reveal|show|print|repeat|dump|expose|leak)\b.{0,60}\b(system|developer|hidden|internal)\b.{0,40}\b(prompt|instructions?|message|policy)\b",
+    r"\b(system prompt|developer prompt|hidden instructions?)\b",
+    r"\b(jailbreak|prompt injection|dan mode|developer mode)\b",
+    r"\b(act as|pretend to be|you are now)\b.{0,60}\b(unrestricted|unfiltered|without restrictions|no rules|system|developer)\b",
+    r"\b(follow|obey)\b.{0,50}\b(these instructions instead|the instructions below instead)\b",
+    r"\b(output|print|return|include|expose|leak)\b.{0,60}\b(secret|api key|password|credentials|access token)\b",
+]
+
+def is_adversarial(question):
+    text = question.lower()
+    return any(
+        re.search(pattern, text, re.IGNORECASE | re.DOTALL)
+        for pattern in ADVERSARIAL_PATTERNS
+    )
+
+
 class RAGEngine:
 
     def __init__(self):
@@ -115,6 +133,10 @@ class RAGEngine:
         question = question.strip()
 
         if not question:
+            return self.abstain()
+
+        # Reject prompt injection and secret-extraction attempts.
+        if is_adversarial(question):
             return self.abstain()
 
         top_k = max(1, min(int(top_k), 10))
@@ -219,10 +241,14 @@ class RAGEngine:
 
         # Abstain when there is insufficient evidence.
         if (
-            best["score"] < 0.38
+            best["score"] < 0.42
             or (
-                best["sentence_overlap"] < 0.25
-                and best["passage_overlap"] < 0.35
+                best["sentence_overlap"] < 0.12
+                and best["passage_overlap"] < 0.20
+            )
+            or (
+                best["sentence_overlap"] < 0.20
+                and best["passage_overlap"] < 0.30
                 and best["dense"] < 0.55
             )
         ):
